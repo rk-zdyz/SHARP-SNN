@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SHARP-SNN · Self-Healing Neural Network</title>
+    <meta name="description" content="Live dashboard for the SHARP-SNN Self-Healing Approximate Resilient Processing Spiking Neural Network">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        /* ═══════════════════════════════════════════════════════════
+           DESIGN TOKENS
+           ═══════════════════════════════════════════════════════════ */
+        :root {
+            --bg-primary:    #0a0e17;
+            --bg-secondary:  #111827;
+            --bg-card:       rgba(17, 24, 39, 0.85);
+            --bg-glass:      rgba(255, 255, 255, 0.04);
+            --border:        rgba(255, 255, 255, 0.08);
+            --border-hover:  rgba(255, 255, 255, 0.15);
+            --text-primary:  #f1f5f9;
+            --text-secondary:#94a3b8;
+            --text-muted:    #64748b;
+            --accent-blue:   #3b82f6;
+            --accent-cyan:   #06b6d4;
+            --accent-green:  #10b981;
+            --accent-red:    #ef4444;
+            --accent-orange: #f59e0b;
+            --accent-purple: #8b5cf6;
+            --glow-blue:     rgba(59, 130, 246, 0.3);
+            --glow-green:    rgba(16, 185, 129, 0.3);
+            --glow-red:      rgba(239, 68, 68, 0.3);
+            --radius:        14px;
+            --radius-sm:     10px;
+            --transition:    all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* ═══════════════════════════════════════════════════════════
+           BASE
+           ═══════════════════════════════════════════════════════════ */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Inter', -apple-system, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        /* ═══════════════════════════════════════════════════════════
+           LAYOUT — 2-Column Dashboard
+           ═══════════════════════════════════════════════════════════ */
+        .dashboard {
+            display: grid;
+            grid-template-columns: 300px 1fr;
+            height: 100vh;
+            gap: 0;
+        }
+
+        /* ─── Left Sidebar ─────────────────────────────────────── */
+        .sidebar {
+            background: var(--bg-secondary);
+            border-right: 1px solid var(--border);
+            padding: 20px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            overflow-y: auto;
+            z-index: 10;
+        }
+        .sidebar::-webkit-scrollbar { width: 4px; }
+        .sidebar::-webkit-scrollbar-track { background: transparent; }
+        .sidebar::-webkit-scrollbar-thumb { background: var(--border-hover); border-radius: 2px; }
+
+        /* ─── Center (3D View) ──────────────────────────────────── */
+        .main-view { position: relative; overflow: hidden; }
+
+        /* ═══════════════════════════════════════════════════════════
+           COMPONENTS
+           ═══════════════════════════════════════════════════════════ */
+
+        /* ─── Brand ─────────────────────────────────────────────── */
+        .brand {
+            display: flex; align-items: center; gap: 12px;
+            padding-bottom: 16px; border-bottom: 1px solid var(--border);
+        }
+        .brand-icon {
+            width: 42px; height: 42px; border-radius: var(--radius-sm);
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
+            display: flex; align-items: center; justify-content: center;
+            font-size: 20px; font-weight: 700; flex-shrink: 0;
+            box-shadow: 0 0 20px rgba(6, 182, 212, 0.3);
+        }
+        .brand h1 { font-size: 17px; font-weight: 800; letter-spacing: -0.5px; }
+        .brand p { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+        /* ─── Network Status Banner ────────────────────────────── */
+        .status-banner {
+            display: flex; align-items: center; gap: 10px;
+            padding: 12px 16px; border-radius: var(--radius);
+            transition: var(--transition);
+            font-size: 13px; font-weight: 600;
+        }
+        .status-banner .pulse-dot {
+            width: 10px; height: 10px; border-radius: 50%;
+            flex-shrink: 0; position: relative;
+        }
+        .status-banner .pulse-dot::after {
+            content: ''; position: absolute; inset: -3px;
+            border-radius: 50%; opacity: 0;
+            animation: statusPulse 2s ease-in-out infinite;
+        }
+        .status-banner.healthy {
+            background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25);
+        }
+        .status-banner.healthy .pulse-dot { background: var(--accent-green); }
+        .status-banner.healthy .pulse-dot::after { background: var(--accent-green); }
+        .status-banner.healing {
+            background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25);
+        }
+        .status-banner.healing .pulse-dot { background: var(--accent-orange); }
+        .status-banner.healing .pulse-dot::after { background: var(--accent-orange); animation-duration: 1s; }
+        .status-banner.degraded {
+            background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.25);
+        }
+        .status-banner.degraded .pulse-dot { background: var(--accent-red); }
+        .status-banner.degraded .pulse-dot::after { background: var(--accent-red); animation-duration: 0.8s; }
+        .status-banner .status-text { flex: 1; }
+        .status-banner .status-sub { font-size: 10px; font-weight: 400; color: var(--text-muted); margin-top: 2px; }
+
+        /* ─── Section Labels ────────────────────────────────────── */
+        .section-label {
+            font-size: 10px; font-weight: 600; text-transform: uppercase;
+            letter-spacing: 1.2px; color: var(--text-muted); margin-bottom: 2px;
+        }
+
+        /* ─── Metric Tiles ─────────────────────────────────────── */
+        .metrics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .metric-tile {
+            background: var(--bg-glass); border: 1px solid var(--border);
+            border-radius: var(--radius-sm); padding: 14px; text-align: center;
+            transition: var(--transition); position: relative; overflow: hidden;
+        }
+        .metric-tile:hover { border-color: var(--border-hover); background: rgba(255,255,255,0.06); transform: translateY(-1px); }
+        .metric-tile::before {
+            content: ''; position: absolute; top: 0; left: 0; right: 0;
+            height: 2px; border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+        }
+        .metric-tile.green::before { background: var(--accent-green); }
+        .metric-tile.blue::before { background: var(--accent-blue); }
+        .metric-tile.orange::before { background: var(--accent-orange); }
+        .metric-tile.cyan::before { background: var(--accent-cyan); }
+        .metric-value {
+            font-size: 26px; font-weight: 800; margin-bottom: 2px;
+            font-variant-numeric: tabular-nums; line-height: 1;
+        }
+        .metric-label {
+            font-size: 10px; color: var(--text-muted); text-transform: uppercase;
+            letter-spacing: 0.8px; font-weight: 500;
+        }
+        .metric-value.green { color: var(--accent-green); }
+        .metric-value.blue { color: var(--accent-blue); }
+        .metric-value.orange { color: var(--accent-orange); }
+        .metric-value.cyan { color: var(--accent-cyan); }
+
+        /* ─── Buttons ───────────────────────────────────────────── */
+        .btn {
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            padding: 11px 14px; border-radius: var(--radius-sm);
+            border: 1px solid var(--border); background: var(--bg-glass);
+            color: var(--text-primary); font-family: inherit; font-size: 13px;
+            font-weight: 500; cursor: pointer; transition: var(--transition); width: 100%;
+        }
+        .btn:hover { background: rgba(255,255,255,0.08); border-color: var(--border-hover); }
+        .btn:active { transform: scale(0.97); }
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent-blue), var(--accent-cyan));
+            border: none; color: white; font-weight: 600;
+            box-shadow: 0 2px 12px rgba(59, 130, 246, 0.2);
+        }
+        .btn-primary:hover { opacity: 0.9; box-shadow: 0 4px 24px var(--glow-blue); }
+        .btn-primary.running {
+            background: linear-gradient(135deg, var(--accent-red), #dc2626);
+            box-shadow: 0 2px 12px rgba(239, 68, 68, 0.2);
+        }
+        .btn-primary.running:hover { box-shadow: 0 4px 24px var(--glow-red); }
+        .btn-danger { border-color: rgba(239,68,68,0.3); color: var(--accent-red); }
+        .btn-danger:hover { background: rgba(239,68,68,0.1); border-color: rgba(239,68,68,0.5); }
+
+        .btn-fault { padding: 9px 10px; font-size: 12px; font-weight: 600; }
+        .btn-fault.dead { border-color: rgba(239,68,68,0.3); color: var(--accent-red); }
+        .btn-fault.dead:hover { background: rgba(239,68,68,0.12); }
+        .btn-fault.silent { border-color: rgba(245,158,11,0.3); color: var(--accent-orange); }
+        .btn-fault.silent:hover { background: rgba(245,158,11,0.12); }
+        .btn-fault.hyperactive { border-color: rgba(139,92,246,0.3); color: var(--accent-purple); }
+        .btn-fault.hyperactive:hover { background: rgba(139,92,246,0.12); }
+
+        .fault-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+
+        /* ─── Select ────────────────────────────────────────────── */
+        .select-wrapper { position: relative; }
+        .select-wrapper select {
+            width: 100%; padding: 11px 14px; border-radius: var(--radius-sm);
+            border: 1px solid var(--border); background: var(--bg-glass);
+            color: var(--text-primary); font-family: inherit; font-size: 13px;
+            cursor: pointer; appearance: none; transition: var(--transition);
+        }
+        .select-wrapper select:hover { border-color: var(--border-hover); }
+        .select-wrapper select:focus { outline: none; border-color: var(--accent-blue); box-shadow: 0 0 0 3px var(--glow-blue); }
+        .select-wrapper::after {
+            content: '▾'; position: absolute; right: 14px; top: 50%;
+            transform: translateY(-50%); color: var(--text-muted); pointer-events: none; font-size: 12px;
+        }
+        .select-wrapper select option { background: var(--bg-secondary); color: var(--text-primary); }
+
+        /* ─── Cards ─────────────────────────────────────────────── */
+        .card {
+            background: var(--bg-glass); border: 1px solid var(--border);
+            border-radius: var(--radius); padding: 14px; transition: var(--transition);
+        }
+        .card:hover { border-color: var(--border-hover); }
+
+        /* ─── Savings Badge ─────────────────────────────────────── */
+        .savings-display {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 10px 14px; border-radius: var(--radius-sm);
+            background: rgba(6,182,212,0.08); border: 1px solid rgba(6,182,212,0.2); margin-top: 8px;
+        }
+        .savings-display .label { font-size: 11px; color: var(--text-secondary); }
+        .savings-display .value { font-size: 16px; font-weight: 700; color: var(--accent-cyan); font-variant-numeric: tabular-nums; }
+
+        /* ─── Live Healing Card ─────────────────────────────────── */
+        .healing-card {
+            background: rgba(245, 158, 11, 0.06);
+            border: 1px solid rgba(245, 158, 11, 0.2);
+            border-radius: var(--radius); padding: 14px;
+            animation: fadeIn 0.3s ease;
+        }
+        .healing-card-header {
+            display: flex; align-items: center; gap: 8px;
+            margin-bottom: 10px;
+        }
+        .healing-icon {
+            width: 28px; height: 28px; border-radius: 50%;
+            background: rgba(245, 158, 11, 0.15);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 14px; animation: healPulse 1.5s ease-in-out infinite;
+        }
+        .healing-label { font-size: 13px; font-weight: 600; color: var(--accent-orange); }
+        .healing-sub { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+        .healing-progress-row {
+            display: flex; align-items: center; gap: 10px;
+        }
+        .healing-progress-bar {
+            flex: 1; height: 8px; background: rgba(255,255,255,0.06);
+            border-radius: 4px; overflow: hidden;
+        }
+        .healing-progress-fill {
+            height: 100%; border-radius: 4px;
+            background: linear-gradient(90deg, var(--accent-orange), var(--accent-green));
+            transition: width 0.3s ease;
+        }
+        .healing-pct {
+            font-size: 13px; font-weight: 700; color: var(--accent-orange);
+            font-variant-numeric: tabular-nums; min-width: 38px; text-align: right;
+        }
+        .healing-empty {
+            text-align: center; padding: 12px; color: var(--text-muted);
+            font-size: 12px; font-style: italic;
+        }
+
+        /* ─── Neuron Detail ─────────────────────────────────────── */
+        .neuron-info { animation: fadeIn 0.2s ease; }
+        .neuron-info-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+        .neuron-info-header h3 { font-size: 14px; font-weight: 600; }
+        .neuron-type-badge {
+            font-size: 10px; padding: 3px 10px; border-radius: 20px;
+            font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;
+        }
+        .badge-hidden { background: rgba(16,185,129,0.15); color: var(--accent-green); }
+        .badge-backup { background: rgba(59,130,246,0.15); color: var(--accent-blue); }
+        .badge-backup-active { background: rgba(6,182,212,0.15); color: var(--accent-cyan); }
+
+        /* ─── Progress Bars ─────────────────────────────────────── */
+        .progress-row { margin-bottom: 10px; }
+        .progress-header { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 4px; }
+        .progress-header .label { color: var(--text-secondary); }
+        .progress-header .value { font-weight: 600; font-variant-numeric: tabular-nums; }
+        .progress-bar { width: 100%; height: 6px; background: rgba(255,255,255,0.06); border-radius: 3px; overflow: hidden; }
+        .progress-fill { height: 100%; border-radius: 3px; transition: width 0.3s ease, background 0.3s ease; }
+
+        /* ─── Status Tags ───────────────────────────────────────── */
+        .status-tag {
+            display: inline-flex; align-items: center; gap: 5px;
+            font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 20px;
+        }
+        .status-tag .dot { width: 6px; height: 6px; border-radius: 50%; }
+        .status-healthy { background: rgba(16,185,129,0.12); color: var(--accent-green); }
+        .status-healthy .dot { background: var(--accent-green); }
+        .status-healing { background: rgba(245,158,11,0.12); color: var(--accent-orange); }
+        .status-healing .dot { background: var(--accent-orange); animation: pulse 1s infinite; }
+        .status-dead { background: rgba(239,68,68,0.12); color: var(--accent-red); }
+        .status-dead .dot { background: var(--accent-red); }
+        .status-degraded { background: rgba(245,158,11,0.12); color: var(--accent-orange); }
+        .status-degraded .dot { background: var(--accent-orange); }
+
+        /* ─── Scar Tissue ───────────────────────────────────────── */
+        .scar-dots { display: flex; gap: 3px; margin-top: 6px; }
+        .scar-dot { width: 8px; height: 8px; border-radius: 2px; background: rgba(245,158,11,0.3); }
+        .scar-dot.active { background: var(--accent-orange); }
+
+        /* ─── Activity Feed ─────────────────────────────────────── */
+        .feed-list {
+            display: flex; flex-direction: column; gap: 3px;
+            max-height: 180px; overflow-y: auto;
+        }
+        .feed-list::-webkit-scrollbar { width: 3px; }
+        .feed-list::-webkit-scrollbar-track { background: transparent; }
+        .feed-list::-webkit-scrollbar-thumb { background: var(--border-hover); border-radius: 2px; }
+        .feed-entry {
+            font-size: 11px; padding: 5px 10px; border-radius: 6px;
+            background: rgba(255,255,255,0.02); border-left: 3px solid transparent;
+            font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+            color: var(--text-secondary); animation: slideIn 0.2s ease;
+            line-height: 1.4; word-break: break-word;
+        }
+        .feed-entry.critical { border-left-color: var(--accent-red); color: var(--accent-red); background: rgba(239,68,68,0.05); }
+        .feed-entry.warning { border-left-color: var(--accent-orange); color: var(--accent-orange); background: rgba(245,158,11,0.05); }
+        .feed-entry.info { border-left-color: var(--accent-blue); }
+        .feed-entry.success { border-left-color: var(--accent-green); color: var(--accent-green); background: rgba(16,185,129,0.05); }
+
+        /* ─── 3D View Overlay ───────────────────────────────────── */
+        .view-legend {
+            position: absolute; bottom: 16px; left: 16px; display: flex; gap: 14px;
+            padding: 10px 16px; background: rgba(0,0,0,0.6); backdrop-filter: blur(12px);
+            border-radius: var(--radius-sm); border: 1px solid var(--border); z-index: 5;
+        }
+        .legend-item { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-secondary); }
+        .legend-dot { width: 8px; height: 8px; border-radius: 50%; }
+        .view-hint {
+            position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+            padding: 8px 20px; background: rgba(0,0,0,0.5); backdrop-filter: blur(12px);
+            border-radius: 24px; border: 1px solid var(--border);
+            font-size: 11px; color: var(--text-muted); z-index: 5; opacity: 0.8; transition: opacity 0.5s;
+        }
+        .view-hint:hover { opacity: 0; }
+
+        /* ─── Animations ────────────────────────────────────────── */
+        @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+        @keyframes statusPulse { 0%,100% { transform: scale(1); opacity: 0; } 50% { transform: scale(2.2); opacity: 0.4; } }
+        @keyframes healPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.15); } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes slideIn { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
+    </style>
+    <!-- Three.js -->
+    <script type="importmap">
+        { "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }}
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
+</head>
+<body>
+    <div class="dashboard">
+        <!-- ═══════════════════════════════════════════════
+             LEFT SIDEBAR
+             ═══════════════════════════════════════════════ -->
+        <div class="sidebar">
+            <div class="brand">
+                <div class="brand-icon">⚡</div>
+                <div><h1>SHARP-SNN</h1><p>Self-Healing Neural Network</p></div>
+            </div>
+
+            <!-- Network Status -->
+            <div class="status-banner healthy" id="status-banner">
+                <div class="pulse-dot"></div>
+                <div>
+                    <div class="status-text" id="status-text">Network Healthy</div>
+                    <div class="status-sub" id="status-sub">All neurons operational</div>
+                </div>
+            </div>
+
+            <!-- Metrics -->
+            <div>
+                <div class="section-label">Network Metrics</div>
+                <div class="metrics-grid">
+                    <div class="metric-tile green">
+                        <div class="metric-value green" id="metric-resilience">100%</div>
+                        <div class="metric-label">Resilience</div>
+                    </div>
+                    <div class="metric-tile blue">
+                        <div class="metric-value blue" id="metric-active">5/5</div>
+                        <div class="metric-label">Active</div>
+                    </div>
+                    <div class="metric-tile orange">
+                        <div class="metric-value orange" id="metric-heals">0</div>
+                        <div class="metric-label">Heals</div>
+                    </div>
+                    <div class="metric-tile cyan">
+                        <div class="metric-value cyan" id="metric-energy">0</div>
+                        <div class="metric-label">Energy</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Live Healing -->
+            <div>
+                <div class="section-label">Live Healing</div>
+                <div id="healing-container">
+                    <div class="healing-empty">No active healing</div>
+                </div>
+            </div>
+
+            <!-- Controls -->
+            <div>
+                <div class="section-label">Simulation</div>
+                <div style="display:flex;flex-direction:column;gap:6px;">
+                    <button class="btn btn-primary" id="btn-toggle">
+                        <span id="toggle-icon">▶</span> <span id="toggle-text">Start Simulation</span>
+                    </button>
+                    <button class="btn btn-danger" id="btn-reset">↺ Reset Network</button>
+                </div>
+            </div>
+
+            <!-- Approximation -->
+            <div>
+                <div class="section-label">Approximation Level</div>
+                <div class="select-wrapper">
+                    <select id="approx-select">
+                        <option value="full">Full Precision</option>
+                        <option value="moderate">Moderate (8-bit)</option>
+                        <option value="aggressive">Aggressive (4-bit)</option>
+                    </select>
+                </div>
+                <div class="savings-display">
+                    <span class="label">Compute Savings</span>
+                    <span class="value" id="savings-value">0.0%</span>
+                </div>
+            </div>
+
+            <!-- Fault Injection -->
+            <div>
+                <div class="section-label">Fault Injection</div>
+                <div class="card" style="padding:12px;">
+                    <div style="font-size:11px;color:var(--text-muted);margin-bottom:8px;" id="selected-label">
+                        Click a neuron in the 3D view first
+                    </div>
+                    <div class="fault-grid">
+                        <button class="btn btn-fault dead" onclick="injectFault('Dead')">💀 Dead</button>
+                        <button class="btn btn-fault silent" onclick="injectFault('Silent')">🔇 Silent</button>
+                        <button class="btn btn-fault hyperactive" onclick="injectFault('Hyperactive')">⚡ Hyper</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Selected Neuron -->
+            <div id="neuron-detail" style="display:none;">
+                <div class="section-label">Selected Neuron</div>
+                <div class="card neuron-info" id="neuron-info-card"></div>
+            </div>
+
+            <!-- Activity Feed -->
+            <div style="margin-top:auto;">
+                <div class="section-label">Activity Feed</div>
+                <div class="feed-list" id="feed"></div>
+            </div>
+        </div>
+
+        <!-- ═══════════════════════════════════════════════
+             CENTER — 3D VIEW
+             ═══════════════════════════════════════════════ -->
+        <div class="main-view" id="three-container">
+            <div class="view-hint">Click a neuron to inspect · Scroll to zoom · Drag to rotate</div>
+            <div class="view-legend">
+                <div class="legend-item"><div class="legend-dot" style="background:#00ff88;"></div> Healthy</div>
+                <div class="legend-item"><div class="legend-dot" style="background:#ff4444;"></div> Dead</div>
+                <div class="legend-item"><div class="legend-dot" style="background:#3388ff;"></div> Backup</div>
+                <div class="legend-item"><div class="legend-dot" style="background:#ffcc00;"></div> Healing</div>
+                <div class="legend-item"><div class="legend-dot" style="background:#00ffff;"></div> Input</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════════
+         JAVASCRIPT
+         ═══════════════════════════════════════════════════════════ -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+
+        // ═══════════════════════════════════════════════════════
+        // SOCKET.IO + STATE
+        // ═══════════════════════════════════════════════════════
+
+        const socket = io();
+        let isRunning = false;
+        let selectedNeuronId = null;
+
+        // ═══════════════════════════════════════════════════════
+        // THREE.JS SETUP
+        // ═══════════════════════════════════════════════════════
+
+        const container = document.getElementById('three-container');
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x000000, 0.02);
+
+        const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 1000);
+        camera.position.set(0, 10, 20);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setClearColor(0x0a0e17, 1);
+        container.appendChild(renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0x404040, 2);
+        scene.add(ambientLight);
+        const pointLight = new THREE.PointLight(0xffffff, 2, 100);
+        pointLight.position.set(10, 10, 10);
+        scene.add(pointLight);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 1.0;
+
+        const renderScene = new RenderPass(scene, camera);
+        const bloomPass = new UnrealBloomPass(new THREE.Vector2(800, 600), 1.5, 0.4, 0.85);
+        bloomPass.threshold = 0; bloomPass.strength = 1.2; bloomPass.radius = 0.5;
+        const composer = new EffectComposer(renderer);
+        composer.addPass(renderScene);
+        composer.addPass(bloomPass);
+
+        function resize() {
+            const w = container.clientWidth, h = container.clientHeight;
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+            composer.setSize(w, h);
+        }
+        window.addEventListener('resize', resize);
+        requestAnimationFrame(resize);
+
+        // ─── Objects ───────────────────────────────────────────
+        const neuronMeshes = {}, neuronsData = {};
+        const synapseLines = [];
+        const COLOR_HEALTHY = 0x00ff88, COLOR_DEAD = 0xff4444;
+        const COLOR_BACKUP = 0x3388ff;
+
+        // ─── Raycaster ─────────────────────────────────────────
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        container.addEventListener('pointerdown', (e) => {
+            const rect = container.getBoundingClientRect();
+            pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+            raycaster.setFromCamera(pointer, camera);
+            const hits = raycaster.intersectObjects(Object.values(neuronMeshes));
+            if (hits.length) {
+                const id = parseInt(hits[0].object.name.split('_')[1]);
+                selectedNeuronId = id;
+                document.getElementById('selected-label').innerText = `Selected: Neuron ${id}`;
+                Object.values(neuronMeshes).forEach(m => m.material.emissiveIntensity = 0.5);
+                hits[0].object.material.emissiveIntensity = 2.0;
+                updateNeuronDetail();
+            }
+        });
+
+        // ─── Scene Update ──────────────────────────────────────
+        function updateScene(state) {
+            const inputs = new Set();
+            state.synapses.forEach(s => { if(s.source.startsWith('in_')) inputs.add(s.source); });
+            const inputIds = Array.from(inputs).sort();
+            const realNeurons = state.neurons;
+            const totalCount = inputIds.length + realNeurons.length;
+            const allIds = [...inputIds, ...realNeurons.map(n => `neuron_${n.id}`)];
+            const radius = 10;
+            const phi = Math.PI * (3 - Math.sqrt(5));
+
+            allIds.forEach((id, i) => {
+                if (!neuronMeshes[id]) {
+                    const geo = new THREE.SphereGeometry(0.5, 32, 32);
+                    const mat = new THREE.MeshStandardMaterial({
+                        color: COLOR_HEALTHY, emissive: COLOR_HEALTHY,
+                        emissiveIntensity: 0.5, roughness: 0.2, metalness: 0.8
+                    });
+                    const mesh = new THREE.Mesh(geo, mat);
+                    mesh.name = id;
+                    const y = 1 - (i / (totalCount - 1)) * 2;
+                    const rY = Math.sqrt(1 - y * y);
+                    const theta = phi * i;
+                    mesh.position.set(Math.cos(theta)*rY*radius, y*radius, Math.sin(theta)*rY*radius);
+                    scene.add(mesh);
+                    neuronMeshes[id] = mesh;
+                }
+
+                const mesh = neuronMeshes[id];
+                let color = new THREE.Color(COLOR_HEALTHY);
+                let potential = 0, threshold = 1;
+
+                if (id.startsWith('in_')) {
+                    color.setHex(0x00ffff); mesh.scale.setScalar(0.8);
+                } else {
+                    const nid = parseInt(id.split('_')[1]);
+                    const nS = realNeurons.find(n => n.id === nid);
+                    if (nS) {
+                        potential = nS.potential; threshold = nS.threshold;
+                        neuronsData[nid] = nS;
+                        if (nS.is_healing) {
+                            color.setHSL(0.1 + nS.healing_progress * 0.2, 1, 0.5);
+                        } else if (nS.fault === 'Dead' || !nS.is_active) {
+                            color.setHex(nS.is_backup && !nS.is_active ? COLOR_BACKUP : COLOR_DEAD);
+                        } else {
+                            const h = nS.health;
+                            color.setHSL(h >= 0.5 ? 0.33*((h-0.5)*2) : 0.16*(h*2), 1, 0.5);
+                            if (nS.scar_tissue > 0) color.lerp(new THREE.Color(0xff8800), Math.min(nS.scar_tissue*0.2, 0.8));
+                        }
+                    }
+                }
+
+                let intensity = 0.3;
+                if (!id.startsWith('in_')) {
+                    const activity = Math.max(0, potential / threshold);
+                    intensity = 0.3 + activity * 2.0;
+                    if (neuronsData[parseInt(id.split('_')[1])]?.is_healing)
+                        intensity = 0.8 + Math.sin(Date.now()*0.01)*0.4;
+                    mesh.scale.setScalar(1 + activity*0.5);
+                }
+                mesh.material.color.copy(color);
+                mesh.material.emissive.copy(color);
+                mesh.material.emissiveIntensity = intensity;
+            });
+
+            updateNeuronDetail();
+
+            // Synapses
+            let li = 0;
+            state.synapses.forEach(syn => {
+                const src = neuronMeshes[syn.source], tgt = neuronMeshes[`neuron_${syn.target}`];
+                if (src && tgt) {
+                    let line = synapseLines[li];
+                    if (!line) {
+                        const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+                        line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending }));
+                        scene.add(line); synapseLines.push(line);
+                    }
+                    const p = line.geometry.attributes.position.array;
+                    src.position.toArray(p, 0); tgt.position.toArray(p, 3);
+                    line.geometry.attributes.position.needsUpdate = true;
+                    line.visible = true;
+                    line.material.opacity = syn.weight * 0.8;
+                    line.material.color.setHex(src.material.color.getHex());
+                    li++;
+                }
+            });
+            for (let i = li; i < synapseLines.length; i++) synapseLines[i].visible = false;
+
+            // ─── Update Metrics Tiles ──────────────────────────
+            const m = state.metrics;
+            document.getElementById('metric-resilience').innerText = `${(m.resilience*100).toFixed(0)}%`;
+            document.getElementById('metric-active').innerText = `${m.active_neurons}/${m.total_hidden}`;
+            document.getElementById('metric-heals').innerText = m.total_healing_events;
+            document.getElementById('metric-energy').innerText = (state.energy||0).toFixed(0);
+
+            if (state.approx) {
+                document.getElementById('savings-value').innerText = `${state.approx.savings_pct}%`;
+            }
+
+            // ─── Update Status Banner ──────────────────────────
+            updateStatusBanner(state);
+
+            // ─── Update Live Healing Cards ─────────────────────
+            updateHealingCards(state.neurons);
+
+            // ─── Server Logs → Feed ────────────────────────────
+            if (state.logs) updateServerLogs(state.logs);
+        }
+
+        // ─── Status Banner ─────────────────────────────────────
+        function updateStatusBanner(state) {
+            const banner = document.getElementById('status-banner');
+            const textEl = document.getElementById('status-text');
+            const subEl = document.getElementById('status-sub');
+            const neurons = state.neurons;
+            const healingNeurons = neurons.filter(n => n.is_healing);
+            const deadNeurons = neurons.filter(n => (n.fault === 'Dead' || !n.is_active) && !n.is_backup);
+            const m = state.metrics;
+
+            banner.className = 'status-banner';
+            if (deadNeurons.length > 0) {
+                banner.classList.add('degraded');
+                textEl.innerText = 'Network Degraded';
+                subEl.innerText = `${deadNeurons.length} neuron(s) down · ${m.active_neurons}/${m.total_hidden} active`;
+            } else if (healingNeurons.length > 0) {
+                banner.classList.add('healing');
+                textEl.innerText = 'Healing in Progress';
+                subEl.innerText = `${healingNeurons.length} neuron(s) recovering`;
+            } else if (m.resilience < 1.0) {
+                banner.classList.add('healing');
+                textEl.innerText = 'Network Recovering';
+                subEl.innerText = `Resilience: ${(m.resilience*100).toFixed(0)}%`;
+            } else {
+                banner.classList.add('healthy');
+                textEl.innerText = 'Network Healthy';
+                subEl.innerText = 'All neurons operational';
+            }
+        }
+
+        // ─── Live Healing Cards ────────────────────────────────
+        function updateHealingCards(neurons) {
+            const container = document.getElementById('healing-container');
+            const healingNeurons = neurons.filter(n => n.is_healing);
+
+            if (healingNeurons.length === 0) {
+                container.innerHTML = '<div class="healing-empty">No active healing</div>';
+                return;
+            }
+
+            let html = '';
+            healingNeurons.forEach(n => {
+                const pct = (n.healing_progress * 100).toFixed(0);
+                const faultLabel = n.fault === 'Healing...' ? 'Auto-recovery' : n.fault;
+                html += `
+                    <div class="healing-card" style="margin-bottom:6px;">
+                        <div class="healing-card-header">
+                            <div class="healing-icon">🔧</div>
+                            <div>
+                                <div class="healing-label">Neuron ${n.id}</div>
+                                <div class="healing-sub">${faultLabel}</div>
+                            </div>
+                        </div>
+                        <div class="healing-progress-row">
+                            <div class="healing-progress-bar">
+                                <div class="healing-progress-fill" style="width:${pct}%;"></div>
+                            </div>
+                            <div class="healing-pct">${pct}%</div>
+                        </div>
+                    </div>`;
+            });
+            container.innerHTML = html;
+        }
+
+        // ─── Neuron Detail ─────────────────────────────────────
+        function updateNeuronDetail() {
+            const panel = document.getElementById('neuron-detail');
+            const card = document.getElementById('neuron-info-card');
+            if (selectedNeuronId === null || !neuronsData[selectedNeuronId]) { panel.style.display='none'; return; }
+            panel.style.display = 'block';
+            const n = neuronsData[selectedNeuronId];
+            const type = n.is_backup ? (n.is_active ? 'Backup (Active)' : 'Backup (Idle)') : 'Hidden';
+            const bc = n.is_backup ? (n.is_active ? 'badge-backup-active' : 'badge-backup') : 'badge-hidden';
+            let sc = 'status-healthy', st = 'Healthy';
+            if (n.fault === 'Dead' || !n.is_active) { sc = 'status-dead'; st = 'Dead'; }
+            else if (n.is_healing) { sc = 'status-healing'; st = 'Healing'; }
+            else if (n.fault === 'Degraded') { sc = 'status-degraded'; st = 'Degraded'; }
+            const hp = (n.health*100).toFixed(0);
+            const hc = n.health >= 0.8 ? 'var(--accent-green)' : n.health >= 0.5 ? 'var(--accent-orange)' : 'var(--accent-red)';
+            let healHtml = '';
+            if (n.is_healing) {
+                const p = (n.healing_progress*100).toFixed(0);
+                healHtml = `<div class="progress-row"><div class="progress-header"><span class="label">Healing</span><span class="value" style="color:var(--accent-orange);">${p}%</span></div><div class="progress-bar"><div class="progress-fill" style="width:${p}%;background:linear-gradient(90deg,var(--accent-orange),var(--accent-green));"></div></div></div>`;
+            }
+            let scarHtml = '';
+            if (n.scar_tissue > 0) {
+                const dots = Array.from({length:5},(_,i)=>`<div class="scar-dot ${i<n.scar_tissue?'active':''}"></div>`).join('');
+                scarHtml = `<div style="display:flex;align-items:center;justify-content:space-between;margin-top:8px;"><span style="font-size:11px;color:var(--text-muted);">Scar Tissue</span><div class="scar-dots">${dots}</div></div>`;
+            }
+            card.innerHTML = `
+                <div class="neuron-info-header"><h3>Neuron ${n.id}</h3><span class="neuron-type-badge ${bc}">${type}</span></div>
+                <div style="margin-bottom:10px;"><span class="status-tag ${sc}"><span class="dot"></span>${st}</span></div>
+                <div class="progress-row"><div class="progress-header"><span class="label">Health</span><span class="value" style="color:${hc};">${hp}%</span></div><div class="progress-bar"><div class="progress-fill" style="width:${hp}%;background:${hc};"></div></div></div>
+                ${healHtml}
+                <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-secondary);margin-top:4px;"><span>Voltage</span><span style="font-weight:600;color:var(--text-primary);">${n.potential.toFixed(3)} / ${n.threshold.toFixed(2)}</span></div>
+                ${scarHtml}`;
+        }
+
+        // ═══════════════════════════════════════════════════════
+        // SOCKET EVENTS
+        // ═══════════════════════════════════════════════════════
+
+        socket.on('connect', () => addFeed('Connected to server', 'success'));
+        socket.on('snn_update', (state) => updateScene(state));
+        socket.on('log_message', (data) => {
+            const msg = data.msg;
+            let cls = 'info';
+            if (msg.includes('CRITICAL') || msg.includes('DEAD') || msg.includes('Dead')) cls = 'critical';
+            else if (msg.includes('Replaced') || msg.includes('Redistributed')) cls = 'warning';
+            else if (msg.includes('Reset') || msg.includes('set to')) cls = 'success';
+            addFeed(msg, cls);
+        });
+
+        // ═══════════════════════════════════════════════════════
+        // UI HANDLERS
+        // ═══════════════════════════════════════════════════════
+
+        document.getElementById('btn-toggle').onclick = () => {
+            isRunning = !isRunning;
+            document.getElementById('toggle-icon').innerText = isRunning ? '■' : '▶';
+            document.getElementById('toggle-text').innerText = isRunning ? 'Stop Simulation' : 'Start Simulation';
+            document.getElementById('btn-toggle').classList.toggle('running', isRunning);
+            socket.emit('toggle_simulation', { running: isRunning });
+            addFeed(isRunning ? 'Simulation started' : 'Simulation paused', 'info');
+        };
+
+        document.getElementById('btn-reset').onclick = () => {
+            socket.emit('reset_network');
+            Object.keys(neuronMeshes).forEach(k => { scene.remove(neuronMeshes[k]); delete neuronMeshes[k]; });
+            synapseLines.forEach(l => scene.remove(l)); synapseLines.length = 0;
+            selectedNeuronId = null;
+            document.getElementById('neuron-detail').style.display = 'none';
+            document.getElementById('selected-label').innerText = 'Click a neuron in the 3D view first';
+            addFeed('Network reset', 'success');
+        };
+
+        document.getElementById('approx-select').onchange = (e) => {
+            socket.emit('set_approx_level', { level: e.target.value });
+            addFeed(`Approximation → ${e.target.value}`, 'info');
+        };
+
+        window.injectFault = (type) => {
+            if (selectedNeuronId === null) { addFeed('Select a neuron first!', 'warning'); return; }
+            socket.emit('inject_fault', { id: selectedNeuronId, type });
+        };
+
+        // ═══════════════════════════════════════════════════════
+        // ACTIVITY FEED
+        // ═══════════════════════════════════════════════════════
+
+        function addFeed(msg, cls = 'info') {
+            const feed = document.getElementById('feed');
+            const entry = document.createElement('div');
+            entry.className = `feed-entry ${cls}`;
+            const time = new Date().toLocaleTimeString('en-US', { hour12: false, hour:'2-digit', minute:'2-digit', second:'2-digit' });
+            entry.innerText = `[${time}] ${msg}`;
+            feed.appendChild(entry);
+            feed.scrollTop = feed.scrollHeight;
+            while (feed.children.length > 15) feed.removeChild(feed.firstChild);
+        }
+
+        function updateServerLogs(logs) {
+            if (!logs || !logs.length) return;
+            logs.forEach(l => {
+                let cls = 'info';
+                if (l.includes('Replaced') || l.includes('Redistributed')) cls = 'critical';
+                else if (l.includes('Boosted') || l.includes('Raised')) cls = 'warning';
+                const last = document.getElementById('feed').lastChild;
+                if (last && last.innerText.includes(l)) return;
+                addFeed(l, cls);
+            });
+        }
+
+        // ═══════════════════════════════════════════════════════
+        // ANIMATION
+        // ═══════════════════════════════════════════════════════
+
+        function animate() { requestAnimationFrame(animate); controls.update(); composer.render(); }
+        animate();
+    </script>
+</body>
+</html>
